@@ -1,0 +1,16 @@
+{
+  "scan_roots": ["~/projects"],
+  "allowlist": [],
+  "max_depth": 3,
+  "exclude_dirs": ["node_modules", ".venv", "venv", "__pycache__", "dist", "build"],
+  "exclude_file_patterns": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "secrets.*", "*.sqlite", "*.log"],
+  "schedule_time": "18:00",
+  "timezone": null,
+  "remote": "origin",
+  "branches": ["main", "master"],
+  "commit_message_prefix": "chore: daily auto-commit",
+  "push_retries": 3,
+  "retry_delay_seconds": 5,
+  "use_watcher": false,
+  "dry_run": true
+}

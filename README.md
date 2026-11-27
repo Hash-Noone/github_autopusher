@@ -1,93 +1,77 @@
 # GitHub Auto-Pusher
 
-A Python-based automation tool that monitors local Git repositories and automatically commits and pushes daily changes to GitHub.
-
-The goal is to reduce the need for manual Git operations while maintaining a consistent GitHub contribution workflow.
+A Python tool that discovers local Git repositories and automatically commits and pushes their changes once a day, so your GitHub contribution workflow stays consistent without manual Git operations.
 
 ## Features
 
-### Planned Features
+- [x] Discover Git repositories under configured directories (with an optional allowlist)
+- [x] Monitor file changes and track repos with pending activity (optional, Watchdog)
+- [x] Commit safe changes once daily and push to the configured remote/branch
+- [x] Exclude sensitive files and unnecessary directories
+- [x] Scan staged diffs for likely secrets and refuse to commit if any are found
+- [x] Retry pushes on failure; handle Git errors per repo without stopping the run
+- [x] Activity log with rotation (`logs/activity.log`)
+- [x] Recover missed runs on restart (`data/state.json` prevents double pushes)
 
-- [ ] Automatically discover Git repositories within configured directories.
-- [ ] Monitor file changes across discovered repositories.
-- [ ] Track repositories with pending changes.
-- [ ] Automatically commit changes once daily.
-- [ ] Push commits to configured GitHub remote branches.
-- [ ] Exclude sensitive files and unnecessary directories.
-- [ ] Handle network failures and Git errors gracefully.
-- [ ] Maintain activity logs.
-- [ ] Recover missed scheduled pushes when the application restarts.
+## Safety
 
-## Tech Stack
+An auto-pusher can publish things you didn't mean to. Defaults are conservative:
 
-- **Language:** Python
-- **File Monitoring:** Watchdog
-- **Git Operations:** Python subprocess
-- **Scheduling:** APScheduler
-- **Configuration:** JSON
-- **Logging:** Python logging
-- **Testing:** Pytest
-
-## Project Structure
-
-```text
-github_autopusher/
-├── main.py
-├── config.py
-├── discovery.py
-├── watcher.py
-├── git_manager.py
-├── scheduler.py
-├── security.py
-├── logger.py
-├── config/
-├── data/
-├── logs/
-├── tests/
-├── .gitignore
-├── requirements.txt
-└── README.md
-```
+- **Dry run is ON by default.** Nothing is committed until you use `--live` or set `"dry_run": false`.
+- Never force-pushes; only pushes branches listed in `branches` (default `main`, `master`).
+- Files matching `exclude_file_patterns` (`.env`, `*.pem`, `id_rsa*`, ...) are never staged.
+- Added lines are scanned for private keys, AWS/GitHub/Slack tokens and hard-coded credentials. A hit aborts that repo's commit and unstages the files. The log names the finding but never prints the secret.
+- Use `allowlist` to restrict the tool to specific repos. **Only point it at repos you own and want published.**
 
 ## Getting Started
-
-### 1. Clone the repository
-
-```bash
-git clone <repository-url>
-cd github_autopusher
-```
-
-### 2. Create a virtual environment
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
 pip install -r requirements.txt
 ```
 
-### 4. Configure monitored directories
+1. Edit `config/settings.json` (set `scan_roots`, optionally `allowlist`).
+2. List what it finds: `python main.py --discover`
+3. Preview: `python main.py --once` (dry run)
+4. Go live once: `python main.py --once --live`
+5. Run the daily scheduler: `python main.py --live`
 
-Configure the directories you want the application to monitor in `config/settings.json`.
+Tests: `pytest`
 
-### 5. Run the application
+## Settings (`config/settings.json`)
 
-```bash
-python main.py
-```
+| Key | Meaning |
+|---|---|
+| `scan_roots` | Directories searched for repos |
+| `allowlist` | If non-empty, only these repo paths are managed |
+| `max_depth` | How deep to search under each root |
+| `exclude_dirs` / `exclude_file_patterns` | Never scanned / never committed |
+| `schedule_time`, `timezone` | Daily run time (`HH:MM`, 24h); timezone optional, e.g. `Africa/Lagos` |
+| `remote`, `branches` | Remote name; branches allowed to be pushed |
+| `commit_message_prefix` | Prefix for generated commit messages |
+| `push_retries`, `retry_delay_seconds` | Push retry behaviour |
+| `use_watcher` | Track file activity with Watchdog |
+| `dry_run` | Preview only |
 
-## Development Roadmap
+## Module Responsibilities
 
-- [ ] **Milestone 1:** Git repository discovery.
-- [ ] **Milestone 2:** Git operations and automation.
-- [ ] **Milestone 3:** Filesystem monitoring.
-- [ ] **Milestone 4:** Daily scheduling.
-- [ ] **Milestone 5:** Error handling, security and testing.
-- [ ] **Milestone 6:** Packaging and deployment.
+| Module | Role |
+|---|---|
+| `main.py` | CLI; wires everything together |
+| `config.py` | Loads and validates settings |
+| `discovery.py` | Finds repositories |
+| `watcher.py` | Tracks repos with file activity |
+| `git_manager.py` | Git commands and the commit/push workflow |
+| `security.py` | File exclusion rules and secret scanning |
+| `scheduler.py` | Daily schedule, state, missed-run recovery |
+| `logger.py` | Console and rotating file logging |
 
-## Safety Consider
+## Running automatically at login
+
+Run `python main.py --live` under your OS service manager (systemd user service, launchd, or Windows Task Scheduler). Because missed runs are recovered on startup, it is fine if the machine was off at the scheduled time.
+
+## Roadmap
+
+- [x] Milestones 1-5: discovery, Git automation, monitoring, scheduling, error handling, security, tests
+- [ ] Milestone 6: packaging (`pyproject.toml`, console entry point) and service files
