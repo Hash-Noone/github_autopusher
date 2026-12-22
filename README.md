@@ -1,29 +1,38 @@
 # GitHub Auto-Pusher
 
-A Python tool that discovers local Git repositories and automatically commits and pushes their changes once a day, so your GitHub contribution workflow stays consistent without manual Git operations.
+## Overview
 
-## Features
+GitHub Auto-Pusher is a local utility that discovers Git repositories and previews a daily commit-and-push workflow. When you opt in to live mode, it syncs eligible changes to the configured remote.
 
-- [x] Discover Git repositories under configured directories (with an optional allowlist)
-- [x] Monitor file changes and track repos with pending activity (optional, Watchdog)
-- [x] Commit safe changes once daily and push to the configured remote/branch
-- [x] Exclude sensitive files and unnecessary directories
-- [x] Scan staged diffs for likely secrets and refuse to commit if any are found
-- [x] Retry pushes on failure; handle Git errors per repo without stopping the run
-- [x] Activity log with rotation (`logs/activity.log`)
-- [x] Recover missed runs on restart (`data/state.json` prevents double pushes)
+## Problem Statement
 
-## Safety
+It is easy to forget to push changes across several local repositories. Automating that routine is useful, but only if you can preview what the tool will touch and restrict which repositories it manages.
+
+**Key Features**
+
+- Discover repositories under configured roots or limit discovery to an explicit allowlist.
+- Schedule a daily cycle or run one on demand. The tool retries failed pushes and handles Git errors per repository.
+- Optionally track file activity with Watchdog. Sync cycles still check every eligible repository.
+
+**Safety**
 
 An auto-pusher can publish things you didn't mean to. Defaults are conservative:
 
-- **Dry run is ON by default.** Nothing is committed until you use `--live` or set `"dry_run": false`.
-- Never force-pushes; only pushes branches listed in `branches` (default `main`, `master`).
-- Files matching `exclude_file_patterns` (`.env`, `*.pem`, `id_rsa*`, ...) are never staged.
-- Added lines are scanned for private keys, AWS/GitHub/Slack tokens and hard-coded credentials. A hit aborts that repo's commit and unstages the files. The log names the finding but never prints the secret.
-- Use `allowlist` to restrict the tool to specific repos. **Only point it at repos you own and want published.**
+- **Dry run is on by default.** It does not stage, commit, or push. Use `--dry-run` to force a preview even if your settings enable live mode.
+- The tool never force-pushes. It uses the current branch, restricted to `main` and `master` by default. An empty `branches` list removes that filter.
+- Matching paths (such as `.env`, `*.pem`, and `id_rsa*`) are excluded when staging changes. In live mode, the tool checks added lines in the staged diff for likely secrets. A finding blocks that repository's commit, unstages the files staged for that attempt, and logs the finding type and path, not the secret value.
+- Secret scanning is not a guarantee and does not review commits that already exist. Use an explicit `allowlist`, review your changes and unpushed commits, and **only point the tool at repositories you own and want published**.
 
-## Getting Started
+## Tech Stack
+
+- Python and the Git CLI
+- APScheduler for daily scheduling
+- Watchdog for optional file activity monitoring
+- pytest for tests
+
+**Install and run**
+
+From the repository root, with Python 3 and Git available:
 
 ```bash
 python3 -m venv .venv
@@ -31,30 +40,39 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-1. Edit `config/settings.json` (set `scan_roots`, optionally `allowlist`).
-2. List what it finds: `python main.py --discover`
-3. Preview: `python main.py --once` (dry run)
-4. Go live once: `python main.py --once --live`
-5. Run the daily scheduler: `python main.py --live`
+1. Edit [`config/settings.json`](config/settings.json) to set `scan_roots` and, preferably, an explicit `allowlist`. To use a different settings file, pass `--config path/to/settings.json`.
+2. List eligible repositories: `python main.py --discover`.
+3. Preview one cycle: `python main.py --once` with the default settings, or `python main.py --once --dry-run` to force a preview.
+4. After reviewing the preview, run live once with `python main.py --once --live`, or start the live daily scheduler with `python main.py --live`.
 
-Tests: `pytest`
+Run the test suite with `pytest`. Git integration tests use disposable local repositories and local remotes.
 
-## Settings (`config/settings.json`)
+## Deployment
+
+Run locally under a systemd user service, launchd, or Windows Task Scheduler to start the daily scheduler at login. Use your virtual environment's Python executable with `main.py --live` once you have verified the settings and preview. For live runs, the service user needs a Git identity and access to the configured remote.
+
+If today's scheduled time has already passed according to the machine's local clock, startup runs a catch-up cycle. It does not replay earlier days.
+
+## Architecture & Design Decisions
+
+Discovery finds eligible repositories, and each cycle checks their Git status. In live mode the tool stages permitted changes, checks the staged diff, then commits and pushes to the configured remote. It can also push existing local commits that are ahead of the remote-tracking branch. Successful pushes are recorded in `data/state.json` so subsequent cycles skip those repositories for the rest of the day. Activity is written to the console and a rotating log at `logs/activity.log`.
+
+**Settings (`config/settings.json`)**
 
 | Key | Meaning |
 |---|---|
 | `scan_roots` | Directories searched for repos |
 | `allowlist` | If non-empty, only these repo paths are managed |
 | `max_depth` | How deep to search under each root |
-| `exclude_dirs` / `exclude_file_patterns` | Never scanned / never committed |
+| `exclude_dirs` / `exclude_file_patterns` | Directories skipped during discovery and staging / file patterns excluded from staging |
 | `schedule_time`, `timezone` | Daily run time (`HH:MM`, 24h); timezone optional, e.g. `Africa/Lagos` |
-| `remote`, `branches` | Remote name; branches allowed to be pushed |
+| `remote`, `branches` | Remote name (`origin` by default); allowed branches (`main`, `master` by default) |
 | `commit_message_prefix` | Prefix for generated commit messages |
 | `push_retries`, `retry_delay_seconds` | Push retry behaviour |
-| `use_watcher` | Track file activity with Watchdog |
-| `dry_run` | Preview only |
+| `use_watcher` | Track file activity with Watchdog (off by default) |
+| `dry_run` | Preview only (on by default); set to `false` to default to live mode |
 
-## Module Responsibilities
+**Module responsibilities**
 
 | Module | Role |
 |---|---|
@@ -67,11 +85,19 @@ Tests: `pytest`
 | `scheduler.py` | Daily schedule, state, missed-run recovery |
 | `logger.py` | Console and rotating file logging |
 
-## Running automatically at login
+## Current Status
 
-Run `python main.py --live` under your OS service manager (systemd user service, launchd, or Windows Task Scheduler). Because missed runs are recovered on startup, it is fine if the machine was off at the scheduled time.
+The CLI, repository discovery, Git workflow, optional monitoring, daily scheduler, and safety checks are implemented and tested.
 
-## Roadmap
+## Future Improvements
 
-- [x] Milestones 1-5: discovery, Git automation, monitoring, scheduling, error handling, security, tests
-- [ ] Milestone 6: packaging (`pyproject.toml`, console entry point) and service files
+- Add packaging with `pyproject.toml` and a console entry point.
+- Provide service files for running the scheduler at login.
+
+## Why This Project Exists
+
+The project reduces repetitive Git work across local repositories while keeping repository selection and the decision to publish under your control.
+
+## Author
+
+Built by Moikpe.
